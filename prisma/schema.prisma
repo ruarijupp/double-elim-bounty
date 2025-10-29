@@ -1,0 +1,33 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Tournament {
+  id           Int       @id @default(autoincrement())
+  name         String
+  format       String
+  bracketSize  Int
+  matches      Match[]
+}
+
+model Match {
+  id                  Int      @id @default(autoincrement())
+  tournamentId        Int
+  round               Int
+  bracketType         String
+  order               Int?
+  slotIndexA          Int?
+  slotIndexB          Int?
+  nextMatchIdWinner   Int?
+  nextSlotIndexWinner Int?
+  nextMatchIdLoser    Int?
+  nextSlotIndexLoser  Int?
+  status              String?
+  completed           Boolean?
+  Tournament          Tournament @relation(fields: [tournamentId], references: [id])
+}

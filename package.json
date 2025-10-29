@@ -1,0 +1,15 @@
+{
+  "name": "double-elim-bounty",
+  "version": "1.0.0",
+  "description": "Fix the double elimination bracket generator logic (Node.js + Prisma).",
+  "main": "index.js",
+  "scripts": {
+    "seed": "node prisma/seed.js",
+    "verify": "node prisma/verifyDoubleElimAllSizes.js",
+    "test": "node index.js"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.14.0",
+    "prisma": "^5.14.0"
+  }
+}

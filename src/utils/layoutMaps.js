@@ -1,336 +1,257 @@
 /**
- * 🎱 Double Elimination Layout Maps — Digital Pool Style (Final)
- * ------------------------------------------------------------
- * Alternating "drop" (losers arrive) and "merge" (losers advance)
- * phases for each winners round.  Every loser round is either fed
- * from a winners drop or from a previous loser merge — never both.
+ * 🎱 Double Elimination Layout Maps — Digital Pool Style (Programmatic, corrected)
+ *
+ * Generates links deterministically using the ratio: toIndex = Math.floor(i / (fromCount/toCount))
  */
 
+function range(n) {
+  return Array.from({ length: n }, (_, i) => i);
+}
+
+function linksFromTo(fromRound, fromCount, toRound, toCount, kind = "WINNERS") {
+  // returns array of objects { fromRound, fromIndex: i, toRound, toIndex }
+  // mapping each i in [0..fromCount-1] to j in [0..toCount-1] evenly.
+  if (fromCount <= 0 || toCount <= 0) return [];
+  const ratio = fromCount / toCount;
+  return range(fromCount).map((i) => ({
+    fromRound,
+    fromIndex: i,
+    toRound,
+    toIndex: Math.floor(i / ratio),
+  }));
+}
+
 const layoutMaps = {
-  /* ============================================================
-     🧩 8-Player Double Elimination
-  ============================================================ */
+  /* ---------------- 8-player (explicit small map) ---------------- */
   8: {
     winnerPositions: {
       1: [0, 1, 2, 3], // 4 matches
-      2: [0, 1],        // 2 matches
-      3: [0],           // Winners final
+      2: [0, 1], // 2 matches
+      3: [0], // winners final
     },
     loserPositions: {
-      2: [0, 1], // Drop-1  (W1 losers)
-      3: [0, 1], // Merge-1 (L2 winners + W2 losers)
-      4: [0],    // Merge-2 (L3 winners + W3 loser)
+      2: [0, 1], // drop-1 (W1 losers)
+      3: [0, 1], // merge-1
+      4: [0], // merge-2 (L3 winners + W3 loser)
     },
     grandFinalPosition: { 1: [0] },
 
+    // explicit (small) — kept same semantics, but consistent
     winnerToLoserLinks: [
-      // W1 → L2
+      // W1 -> L2 (8 players => W1 has 4 matches; losers->L2 matches: 4 -> 2)
       { fromRound: 1, fromIndex: 0, toRound: 2, toIndex: 0 },
       { fromRound: 1, fromIndex: 1, toRound: 2, toIndex: 0 },
       { fromRound: 1, fromIndex: 2, toRound: 2, toIndex: 1 },
       { fromRound: 1, fromIndex: 3, toRound: 2, toIndex: 1 },
 
-      // W2 → L3
+      // W2 -> L3 (2 winners matches -> 2 L3 slots)
       { fromRound: 2, fromIndex: 0, toRound: 3, toIndex: 0 },
       { fromRound: 2, fromIndex: 1, toRound: 3, toIndex: 1 },
 
-      // W3 → L4
+      // W3 -> L4
       { fromRound: 3, fromIndex: 0, toRound: 4, toIndex: 0 },
     ],
 
     loserToLoserLinks: [
-      // L2 → L3
+      // L2 -> L3 (L2 has 2 matches -> L3 has 2 matches)
       { fromRound: 2, fromIndex: 0, toRound: 3, toIndex: 0 },
       { fromRound: 2, fromIndex: 1, toRound: 3, toIndex: 1 },
-      // L3 → L4
+
+      // L3 -> L4 (L3 has 2 matches -> L4 has 1 match: indices 0,0)
       { fromRound: 3, fromIndex: 0, toRound: 4, toIndex: 0 },
       { fromRound: 3, fromIndex: 1, toRound: 4, toIndex: 0 },
     ],
   },
 
-  /* ============================================================
-     🧩 16-Player Double Elimination
-  ============================================================ */
-  16: {
-    winnerPositions: {
-      1: Array.from({ length: 8 }, (_, i) => i),
-      2: Array.from({ length: 4 }, (_, i) => i),
-      3: Array.from({ length: 2 }, (_, i) => i),
+  /* ---------------- 16-player (programmatic) ---------------- */
+  16: (() => {
+    // winnerPositions / loserPositions already correct in shape
+    const winnerPositions = {
+      1: range(8),
+      2: range(4),
+      3: range(2),
       4: [0],
-    },
-    loserPositions: {
-      2: [0, 1, 2, 3], // Drop-1
-      3: [0, 1, 2, 3], // Merge-1
-      4: [0, 1],       // Drop-2
-      5: [0, 1],       // Merge-2
-      6: [0],          // Drop-3 (losers of W3) + Merge with L5
-    },
-    grandFinalPosition: { 1: [0] },
+    };
+    const loserPositions = {
+      2: range(4), // drop-1
+      3: range(4), // merge-1
+      4: range(2), // drop-2
+      5: range(2), // merge-2
+      6: [0], // drop-3 + merge
+    };
 
-    winnerToLoserLinks: [
-      // W1 → L2
-      ...Array.from({ length: 8 }, (_, i) => ({
-        fromRound: 1,
-        fromIndex: i,
-        toRound: 2,
-        toIndex: Math.floor(i / 2),
-      })),
-      // W2 → L3
-      ...Array.from({ length: 4 }, (_, i) => ({
-        fromRound: 2,
-        fromIndex: i,
-        toRound: 3,
-        toIndex: Math.floor(i / 2),
-      })),
-      // W3 → L5
-      ...Array.from({ length: 2 }, (_, i) => ({
-        fromRound: 3,
-        fromIndex: i,
-        toRound: 5,
-        toIndex: i,
-      })),
-      // W4 → L6
-      { fromRound: 4, fromIndex: 0, toRound: 6, toIndex: 0 },
-    ],
+    // Build winner->loser links:
+    // W1 (4 matches) -> L2 (4 matches?) careful: W1 has 8 matches? Actually W1 round contains 8 matches (players pairs)
+    // Using the form used earlier: W1 -> L2: fromCount = winnerPositions[1].length (8)?? Wait winners at round1 are 8 matches.
+    // For this generator we think in "matches per winners round": winnerPositions[1] length = 8 matches (correct).
+    const w1_count = winnerPositions[1].length; // 8 matches
+    const w2_count = winnerPositions[2].length; // 4 matches
+    const w3_count = winnerPositions[3].length; // 2 matches
+    const w4_count = winnerPositions[4].length; // 1 match
 
-    loserToLoserLinks: [
-      // L2 → L3
-      ...Array.from({ length: 4 }, (_, i) => ({
-        fromRound: 2,
-        fromIndex: i,
-        toRound: 3,
-        toIndex: i,
-      })),
-      // L3 → L4
-      ...Array.from({ length: 4 }, (_, i) => ({
-        fromRound: 3,
-        fromIndex: i,
-        toRound: 4,
-        toIndex: Math.floor(i / 2),
-      })),
-      // L4 → L5
-      ...Array.from({ length: 2 }, (_, i) => ({
-        fromRound: 4,
-        fromIndex: i,
-        toRound: 5,
-        toIndex: i,
-      })),
-      // L5 → L6
-      { fromRound: 5, fromIndex: 0, toRound: 6, toIndex: 0 },
-      { fromRound: 5, fromIndex: 1, toRound: 6, toIndex: 0 },
-    ],
-  },
+    const l2_count = loserPositions[2].length; // 4
+    const l3_count = loserPositions[3].length; // 4
+    const l4_count = loserPositions[4].length; // 2
+    const l5_count = loserPositions[5].length; // 2
+    const l6_count = loserPositions[6].length; // 1
 
-  /* ============================================================
-     🧩 32-Player Double Elimination
-  ============================================================ */
-  32: {
-    winnerPositions: {
-      1: Array.from({ length: 16 }, (_, i) => i),
-      2: Array.from({ length: 8 }, (_, i) => i),
-      3: Array.from({ length: 4 }, (_, i) => i),
-      4: Array.from({ length: 2 }, (_, i) => i),
+    const winnerToLoserLinks = [
+      // W1 -> L2: 8 -> 4
+      ...linksFromTo(1, w1_count, 2, l2_count),
+      // W2 -> L3: 4 -> 4 (one-to-one)
+      ...linksFromTo(2, w2_count, 3, l3_count),
+      // W3 -> L5: 2 -> 2 (one-to-one)
+      ...linksFromTo(3, w3_count, 5, l5_count),
+      // W4 -> L6: 1 -> 1
+      ...linksFromTo(4, w4_count, 6, l6_count),
+    ];
+
+    const loserToLoserLinks = [
+      // L2 -> L3: 4 -> 4 (one-to-one)
+      ...linksFromTo(2, l2_count, 3, l3_count),
+      // L3 -> L4: 4 -> 2
+      ...linksFromTo(3, l3_count, 4, l4_count),
+      // L4 -> L5: 2 -> 2
+      ...linksFromTo(4, l4_count, 5, l5_count),
+      // L5 -> L6: 2 -> 1
+      ...linksFromTo(5, l5_count, 6, l6_count),
+    ];
+
+    return {
+      winnerPositions,
+      loserPositions,
+      grandFinalPosition: { 1: [0] },
+      winnerToLoserLinks,
+      loserToLoserLinks,
+    };
+  })(),
+
+  /* ---------------- 32-player (programmatic) ---------------- */
+  32: (() => {
+    const winnerPositions = {
+      1: range(16),
+      2: range(8),
+      3: range(4),
+      4: range(2),
       5: [0],
-    },
-    loserPositions: {
-      2: Array.from({ length: 8 }, (_, i) => i), // Drop-1
-      3: Array.from({ length: 8 }, (_, i) => i), // Merge-1
-      4: Array.from({ length: 4 }, (_, i) => i), // Drop-2
-      5: Array.from({ length: 4 }, (_, i) => i), // Merge-2
-      6: Array.from({ length: 2 }, (_, i) => i), // Drop-3
-      7: Array.from({ length: 2 }, (_, i) => i), // Merge-3
-      8: [0], // Drop-4
-    },
-    grandFinalPosition: { 1: [0] },
+    };
+    const loserPositions = {
+      2: range(8),
+      3: range(8),
+      4: range(4),
+      5: range(4),
+      6: range(2),
+      7: range(2),
+      8: [0],
+    };
 
-    winnerToLoserLinks: [
-      // W1 → L2
-      ...Array.from({ length: 16 }, (_, i) => ({
-        fromRound: 1,
-        fromIndex: i,
-        toRound: 2,
-        toIndex: Math.floor(i / 2),
-      })),
-      // W2 → L3
-      ...Array.from({ length: 8 }, (_, i) => ({
-        fromRound: 2,
-        fromIndex: i,
-        toRound: 3,
-        toIndex: Math.floor(i / 2),
-      })),
-      // W3 → L5
-      ...Array.from({ length: 4 }, (_, i) => ({
-        fromRound: 3,
-        fromIndex: i,
-        toRound: 5,
-        toIndex: Math.floor(i / 2),
-      })),
-      // W4 → L7
-      ...Array.from({ length: 2 }, (_, i) => ({
-        fromRound: 4,
-        fromIndex: i,
-        toRound: 7,
-        toIndex: i,
-      })),
-      // W5 → L8
-      { fromRound: 5, fromIndex: 0, toRound: 8, toIndex: 0 },
-    ],
+    const w1_count = winnerPositions[1].length; //16
+    const w2_count = winnerPositions[2].length; //8
+    const w3_count = winnerPositions[3].length; //4
+    const w4_count = winnerPositions[4].length; //2
+    const w5_count = winnerPositions[5].length; //1
 
-    loserToLoserLinks: [
-      // L2 → L3
-      ...Array.from({ length: 8 }, (_, i) => ({
-        fromRound: 2,
-        fromIndex: i,
-        toRound: 3,
-        toIndex: i,
-      })),
-      // L3 → L4
-      ...Array.from({ length: 8 }, (_, i) => ({
-        fromRound: 3,
-        fromIndex: i,
-        toRound: 4,
-        toIndex: Math.floor(i / 2),
-      })),
-      // L4 → L5
-      ...Array.from({ length: 4 }, (_, i) => ({
-        fromRound: 4,
-        fromIndex: i,
-        toRound: 5,
-        toIndex: i,
-      })),
-      // L5 → L6
-      ...Array.from({ length: 4 }, (_, i) => ({
-        fromRound: 5,
-        fromIndex: i,
-        toRound: 6,
-        toIndex: Math.floor(i / 2),
-      })),
-      // L6 → L7
-      ...Array.from({ length: 2 }, (_, i) => ({
-        fromRound: 6,
-        fromIndex: i,
-        toRound: 7,
-        toIndex: i,
-      })),
-      // L7 → L8
-      { fromRound: 7, fromIndex: 0, toRound: 8, toIndex: 0 },
-      { fromRound: 7, fromIndex: 1, toRound: 8, toIndex: 0 },
-    ],
-  },
+    const l2_count = loserPositions[2].length; //8
+    const l3_count = loserPositions[3].length; //8
+    const l4_count = loserPositions[4].length; //4
+    const l5_count = loserPositions[5].length; //4
+    const l6_count = loserPositions[6].length; //2
+    const l7_count = loserPositions[7].length; //2
+    const l8_count = loserPositions[8].length; //1
 
-  /* ============================================================
-     🧩 64-Player Double Elimination
-  ============================================================ */
-  64: {
-    winnerPositions: {
-      1: Array.from({ length: 32 }, (_, i) => i),
-      2: Array.from({ length: 16 }, (_, i) => i),
-      3: Array.from({ length: 8 }, (_, i) => i),
-      4: Array.from({ length: 4 }, (_, i) => i),
-      5: Array.from({ length: 2 }, (_, i) => i),
+    const winnerToLoserLinks = [
+      ...linksFromTo(1, w1_count, 2, l2_count),
+      ...linksFromTo(2, w2_count, 3, l3_count),
+      ...linksFromTo(3, w3_count, 5, l5_count),
+      ...linksFromTo(4, w4_count, 7, l7_count),
+      ...linksFromTo(5, w5_count, 8, l8_count),
+    ];
+
+    const loserToLoserLinks = [
+      ...linksFromTo(2, l2_count, 3, l3_count),
+      ...linksFromTo(3, l3_count, 4, l4_count),
+      ...linksFromTo(4, l4_count, 5, l5_count),
+      ...linksFromTo(5, l5_count, 6, l6_count),
+      ...linksFromTo(6, l6_count, 7, l7_count),
+      ...linksFromTo(7, l7_count, 8, l8_count),
+    ];
+
+    return {
+      winnerPositions,
+      loserPositions,
+      grandFinalPosition: { 1: [0] },
+      winnerToLoserLinks,
+      loserToLoserLinks,
+    };
+  })(),
+
+  /* ---------------- 64-player (programmatic) ---------------- */
+  64: (() => {
+    const winnerPositions = {
+      1: range(32),
+      2: range(16),
+      3: range(8),
+      4: range(4),
+      5: range(2),
       6: [0],
-    },
-    loserPositions: {
-      2: Array.from({ length: 16 }, (_, i) => i),
-      3: Array.from({ length: 16 }, (_, i) => i),
-      4: Array.from({ length: 8 }, (_, i) => i),
-      5: Array.from({ length: 8 }, (_, i) => i),
-      6: Array.from({ length: 4 }, (_, i) => i),
-      7: Array.from({ length: 4 }, (_, i) => i),
-      8: Array.from({ length: 2 }, (_, i) => i),
-      9: Array.from({ length: 2 }, (_, i) => i),
+    };
+    const loserPositions = {
+      2: range(16),
+      3: range(16),
+      4: range(8),
+      5: range(8),
+      6: range(4),
+      7: range(4),
+      8: range(2),
+      9: range(2),
       10: [0],
-    },
-    grandFinalPosition: { 1: [0] },
+    };
 
-    winnerToLoserLinks: [
-      // W1 → L2
-      ...Array.from({ length: 32 }, (_, i) => ({
-        fromRound: 1,
-        fromIndex: i,
-        toRound: 2,
-        toIndex: Math.floor(i / 2),
-      })),
-      // W2 → L3
-      ...Array.from({ length: 16 }, (_, i) => ({
-        fromRound: 2,
-        fromIndex: i,
-        toRound: 3,
-        toIndex: Math.floor(i / 2),
-      })),
-      // W3 → L5
-      ...Array.from({ length: 8 }, (_, i) => ({
-        fromRound: 3,
-        fromIndex: i,
-        toRound: 5,
-        toIndex: Math.floor(i / 2),
-      })),
-      // W4 → L7
-      ...Array.from({ length: 4 }, (_, i) => ({
-        fromRound: 4,
-        fromIndex: i,
-        toRound: 7,
-        toIndex: Math.floor(i / 2),
-      })),
-      // W5 → L9
-      ...Array.from({ length: 2 }, (_, i) => ({
-        fromRound: 5,
-        fromIndex: i,
-        toRound: 9,
-        toIndex: i,
-      })),
-      // W6 → L10
-      { fromRound: 6, fromIndex: 0, toRound: 10, toIndex: 0 },
-    ],
+    const w1_count = winnerPositions[1].length; //32
+    const w2_count = winnerPositions[2].length; //16
+    const w3_count = winnerPositions[3].length; //8
+    const w4_count = winnerPositions[4].length; //4
+    const w5_count = winnerPositions[5].length; //2
+    const w6_count = winnerPositions[6].length; //1
 
-    loserToLoserLinks: [
-      // Drop / Merge progression
-      ...Array.from({ length: 16 }, (_, i) => ({
-        fromRound: 2,
-        fromIndex: i,
-        toRound: 3,
-        toIndex: i,
-      })),
-      ...Array.from({ length: 16 }, (_, i) => ({
-        fromRound: 3,
-        fromIndex: i,
-        toRound: 4,
-        toIndex: Math.floor(i / 2),
-      })),
-      ...Array.from({ length: 8 }, (_, i) => ({
-        fromRound: 4,
-        fromIndex: i,
-        toRound: 5,
-        toIndex: i,
-      })),
-      ...Array.from({ length: 8 }, (_, i) => ({
-        fromRound: 5,
-        fromIndex: i,
-        toRound: 6,
-        toIndex: Math.floor(i / 2),
-      })),
-      ...Array.from({ length: 4 }, (_, i) => ({
-        fromRound: 6,
-        fromIndex: i,
-        toRound: 7,
-        toIndex: i,
-      })),
-      ...Array.from({ length: 4 }, (_, i) => ({
-        fromRound: 7,
-        fromIndex: i,
-        toRound: 8,
-        toIndex: Math.floor(i / 2),
-      })),
-      ...Array.from({ length: 2 }, (_, i) => ({
-        fromRound: 8,
-        fromIndex: i,
-        toRound: 9,
-        toIndex: i,
-      })),
-      { fromRound: 9, fromIndex: 0, toRound: 10, toIndex: 0 },
-      { fromRound: 9, fromIndex: 1, toRound: 10, toIndex: 0 },
-    ],
-  },
+    const l2_count = loserPositions[2].length; //16
+    const l3_count = loserPositions[3].length; //16
+    const l4_count = loserPositions[4].length; //8
+    const l5_count = loserPositions[5].length; //8
+    const l6_count = loserPositions[6].length; //4
+    const l7_count = loserPositions[7].length; //4
+    const l8_count = loserPositions[8].length; //2
+    const l9_count = loserPositions[9].length; //2
+    const l10_count = loserPositions[10].length; //1
+
+    const winnerToLoserLinks = [
+      ...linksFromTo(1, w1_count, 2, l2_count),
+      ...linksFromTo(2, w2_count, 3, l3_count),
+      ...linksFromTo(3, w3_count, 5, l5_count),
+      ...linksFromTo(4, w4_count, 7, l7_count),
+      ...linksFromTo(5, w5_count, 9, l9_count),
+      ...linksFromTo(6, w6_count, 10, l10_count),
+    ];
+
+    const loserToLoserLinks = [
+      ...linksFromTo(2, l2_count, 3, l3_count),
+      ...linksFromTo(3, l3_count, 4, l4_count),
+      ...linksFromTo(4, l4_count, 5, l5_count),
+      ...linksFromTo(5, l5_count, 6, l6_count),
+      ...linksFromTo(6, l6_count, 7, l7_count),
+      ...linksFromTo(7, l7_count, 8, l8_count),
+      ...linksFromTo(8, l8_count, 9, l9_count),
+      ...linksFromTo(9, l9_count, 10, l10_count),
+    ];
+
+    return {
+      winnerPositions,
+      loserPositions,
+      grandFinalPosition: { 1: [0] },
+      winnerToLoserLinks,
+      loserToLoserLinks,
+    };
+  })(),
 };
 
 module.exports = layoutMaps;

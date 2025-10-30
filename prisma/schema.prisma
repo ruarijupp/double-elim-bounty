@@ -3,20 +3,26 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
   url      = env("DATABASE_URL")
 }
 
 model Tournament {
-  id           Int       @id @default(autoincrement())
+  id           Int           @id @default(autoincrement())
   name         String
   format       String
   bracketSize  Int
   matches      Match[]
+  location     String?
+  startDate    DateTime?
+  endDate      DateTime?
+  bracketType  String?
+  isTeamBased  Boolean?
+  participants Participant[]
 }
 
 model Match {
-  id                  Int      @id @default(autoincrement())
+  id                  Int        @id @default(autoincrement())
   tournamentId        Int
   round               Int
   bracketType         String
@@ -30,4 +36,29 @@ model Match {
   status              String?
   completed           Boolean?
   Tournament          Tournament @relation(fields: [tournamentId], references: [id])
+  playerOneId         Int?
+  playerTwoId         Int?
+  winnerId            Int?
+  playerOne           User?      @relation("PlayerOne", fields: [playerOneId], references: [id])
+  playerTwo           User?      @relation("PlayerTwo", fields: [playerTwoId], references: [id])
+  winner              User?      @relation("Winner", fields: [winnerId], references: [id])
+}
+
+model User {
+  id                 Int           @id @default(autoincrement())
+  handle             String        @unique
+  email              String        @unique
+  password           String
+  matchesAsPlayerOne Match[]       @relation("PlayerOne")
+  matchesAsPlayerTwo Match[]       @relation("PlayerTwo")
+  wins               Match[]       @relation("Winner")
+  participants       Participant[]
+}
+
+model Participant {
+  id           Int        @id @default(autoincrement())
+  tournamentId Int
+  userId       Int
+  tournament   Tournament @relation(fields: [tournamentId], references: [id])
+  user         User       @relation(fields: [userId], references: [id])
 }

@@ -27,8 +27,6 @@ async function safeAdvance(matchId, slotRef, winnerId) {
     where: { id: matchId },
     data: { [slotField]: winnerId },
   });
-
-  console.log(`✅ Advanced player ${winnerId} → match ${matchId} (${slotField})`);
 }
 
 async function completeMatch(req, res) {
@@ -39,23 +37,29 @@ async function completeMatch(req, res) {
     const match = await prisma.match.update({
       where: { id: Number(id) },
       data: {
-        winnerId,
-        playerOneScore,
-        playerTwoScore,
+        winner: { connect: { id: winnerId } },
         status: "COMPLETE",
         completed: true,
       },
     });
 
     if (match.nextMatchIdWinner && winnerId) {
-      await safeAdvance(match.nextMatchIdWinner, match.nextSlotIndexWinner, winnerId);
+      await safeAdvance(
+        match.nextMatchIdWinner,
+        match.nextSlotIndexWinner,
+        winnerId,
+      );
     }
 
     if (match.nextMatchIdLoser && winnerId) {
       const loserId =
         match.playerOneId === winnerId ? match.playerTwoId : match.playerOneId;
       if (loserId) {
-        await safeAdvance(match.nextMatchIdLoser, match.nextSlotIndexLoser, loserId);
+        await safeAdvance(
+          match.nextMatchIdLoser,
+          match.nextSlotIndexLoser,
+          loserId,
+        );
       }
     }
 

@@ -34,19 +34,17 @@ const log = {
 async function runSimulation(size) {
   const ts = Date.now();
   console.log(chalk.magenta.bold(`\n==============================`));
-  console.log(chalk.magenta.bold(`🎯 Testing ${size}-player Double Elimination Bracket`));
+  console.log(
+    chalk.magenta.bold(`🎯 Testing ${size}-player Double Elimination Bracket`),
+  );
   console.log(chalk.magenta.bold(`==============================`));
 
   // 1️⃣ Create Tournament
   const tournament = await prisma.tournament.create({
     data: {
       name: `QA DoubleElim ${size} - ${ts}`,
-      location: "QA Test Arena",
-      startDate: new Date(),
-      endDate: new Date(Date.now() + 86400000),
+      format: "DOUBLE_ELIMINATION",
       bracketSize: size,
-      bracketType: "DOUBLE_ELIM",
-      isTeamBased: false,
     },
   });
 
@@ -105,10 +103,11 @@ async function runSimulation(size) {
 
       const p1s = Math.floor(Math.random() * 7);
       const p2s = Math.floor(Math.random() * 7);
-      const winnerId = p1s >= p2s ? refreshed.playerOneId : refreshed.playerTwoId;
+      const winnerId =
+        p1s >= p2s ? refreshed.playerOneId : refreshed.playerTwoId;
 
       log.info(
-        `${chalk.blue(refreshed.bracketType[0])}${refreshed.round}-M${refreshed.order} (${refreshed.id}) | A:${refreshed.slotIndexA} B:${refreshed.slotIndexB}`
+        `${chalk.blue(refreshed.bracketType[0])}${refreshed.round}-M${refreshed.order} (${refreshed.id}) | A:${refreshed.slotIndexA} B:${refreshed.slotIndexB}`,
       );
 
       const req = {
@@ -165,7 +164,8 @@ async function runSimulation(size) {
   for (const m of matches) {
     // Check duplicate slot indexes
     for (const s of [m.slotIndexA, m.slotIndexB]) {
-      if (seenSlots.has(s)) issues.push(`🔁 Duplicate slotIndex ${s} (Match ${m.id})`);
+      if (seenSlots.has(s))
+        issues.push(`🔁 Duplicate slotIndex ${s} (Match ${m.id})`);
       seenSlots.add(s);
     }
 
@@ -181,7 +181,9 @@ async function runSimulation(size) {
   const gf = matches.find((m) => m.bracketType === "GRAND_FINAL");
   let champion = null;
   if (gf?.winnerId) {
-    const champUser = await prisma.user.findUnique({ where: { id: gf.winnerId } });
+    const champUser = await prisma.user.findUnique({
+      where: { id: gf.winnerId },
+    });
     champion = champUser?.handle;
   }
 
@@ -197,7 +199,8 @@ async function runSimulation(size) {
   console.log(`Winners: ${countW}, Losers: ${countL}, Grand Final: ${countGF}`);
   console.log("──────────────────────────────");
 
-  if (issues.length === 0) log.ok(`All matches filled correctly for ${size}-player bracket`);
+  if (issues.length === 0)
+    log.ok(`All matches filled correctly for ${size}-player bracket`);
   else {
     log.warn(`Found ${issues.length} slot issues:`);
     for (const i of issues) log.warn("   " + i);

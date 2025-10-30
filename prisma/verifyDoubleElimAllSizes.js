@@ -43,8 +43,8 @@ async function runSimulation(size) {
   const tournament = await prisma.tournament.create({
     data: {
       name: `QA DoubleElim ${size} - ${ts}`,
+      format: "DOUBLE_ELIMINATION",
       bracketSize: size,
-      format: "DOUBLE_ELIM",
     },
   });
 

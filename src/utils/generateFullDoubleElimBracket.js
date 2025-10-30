@@ -13,9 +13,9 @@ const layoutMaps = require("./layoutMaps");
 /* ─────────────────────────────────────────────────────────────── */
 /*                    Helper: Safe index resolver                  */
 /* ─────────────────────────────────────────────────────────────── */
-function getMatch(byBracket, bracketType, round, index) {
+function getMatch(byBracket, bracketType, round, order) {
   const roundMatches = byBracket[bracketType]?.[round] || [];
-  return roundMatches[index] || roundMatches[index - 1] || null;
+  return roundMatches.find((m) => m.order === order) || null;
 }
 
 /* ─────────────────────────────────────────────────────────────── */
@@ -93,127 +93,155 @@ async function generateFullDoubleElimBracket(tournamentId) {
 
   /* 5️⃣  Insert all matches */
   const created = await prisma.$transaction(
-    allMatches.map((m) => prisma.match.create({ data: m }))
+    allMatches.map((m) => prisma.match.create({ data: m })),
   );
 
   /* 6️⃣  Build lookup maps */
   const byBracket = { WINNERS: {}, LOSERS: {}, GRAND_FINAL: {} };
   for (const m of created) {
-    if (!byBracket[m.bracketType][m.round]) byBracket[m.bracketType][m.round] = [];
+    if (!byBracket[m.bracketType][m.round])
+      byBracket[m.bracketType][m.round] = [];
     byBracket[m.bracketType][m.round].push(m);
   }
 
   const updates = [];
 
-  /* ============================================================
-     7️⃣  WINNERS → next WINNERS
-  ============================================================ */
-  for (const [roundStr] of Object.entries(map.winnerPositions)) {
-    const round = Number(roundStr);
-    const fromMatches = byBracket.WINNERS[round] || [];
-    const toMatches = byBracket.WINNERS[round + 1] || [];
-    fromMatches.forEach((m, i) => {
-      const next = toMatches[Math.floor(i / 2)];
-      const slotField = i % 2 === 0 ? "slotIndexA" : "slotIndexB";
-      if (next) {
-        console.log(`🔗 W${round}-M${m.order} → W${next.round}-M${next.order} (${slotField})`);
+  // Link winners bracket
+  for (const round of Object.keys(byBracket.WINNERS).map(Number)) {
+    for (const match of byBracket.WINNERS[round]) {
+      const nextRound = round + 1;
+      const nextMatchOrder = Math.ceil(match.order / 2);
+      const nextMatch = getMatch(
+        byBracket,
+        "WINNERS",
+        nextRound,
+        nextMatchOrder,
+      );
+      if (nextMatch) {
+        const slot = match.order % 2 === 1 ? "slotIndexA" : "slotIndexB";
         updates.push(
           prisma.match.update({
-            where: { id: m.id },
+            where: { id: match.id },
             data: {
-              nextMatchIdWinner: next.id,
-              nextSlotIndexWinner: next[slotField],
+              nextMatchIdWinner: nextMatch.id,
+              nextSlotIndexWinner: nextMatch[slot],
             },
-          })
-        );
-      }
-    });
-  }
-
-  /* ============================================================
-     8️⃣  WINNERS → LOSERS
-  ============================================================ */
-  if (map.winnerToLoserLinks?.length) {
-    for (const link of map.winnerToLoserLinks) {
-      const from = getMatch(byBracket, "WINNERS", link.fromRound, link.fromIndex);
-      const to = getMatch(byBracket, "LOSERS", link.toRound, link.toIndex);
-      if (from && to) {
-        const slotField = link.fromIndex % 2 === 0 ? "slotIndexA" : "slotIndexB";
-        console.log(
-          `🔻 W${link.fromRound}-M${link.fromIndex + 1} loser → L${link.toRound}-M${link.toIndex + 1} (${slotField})`
-        );
-        updates.push(
-          prisma.match.update({
-            where: { id: from.id },
-            data: {
-              nextMatchIdLoser: to.id,
-              nextSlotIndexLoser: to[slotField],
-            },
-          })
+          }),
         );
       }
     }
   }
 
-  /* ============================================================
-     9️⃣  LOSERS → LOSERS
-  ============================================================ */
-  if (map.loserToLoserLinks?.length) {
-    for (const link of map.loserToLoserLinks) {
-      const from = getMatch(byBracket, "LOSERS", link.fromRound, link.fromIndex);
-      const to = getMatch(byBracket, "LOSERS", link.toRound, link.toIndex);
-      if (from && to) {
-        const slotField = link.fromIndex % 2 === 0 ? "slotIndexA" : "slotIndexB";
-        console.log(
-          `🔗 L${link.fromRound}-M${link.fromIndex + 1} → L${link.toRound}-M${link.toIndex + 1} (${slotField})`
-        );
-        updates.push(
-          prisma.match.update({
-            where: { id: from.id },
-            data: {
-              nextMatchIdWinner: to.id,
-              nextSlotIndexWinner: to[slotField],
-            },
-          })
-        );
+  // Link losers
+  const loserRounds = Object.keys(byBracket.LOSERS).map(Number);
+  for (const round of loserRounds) {
+    for (const match of byBracket.LOSERS[round]) {
+      const fromWinner = map.winnerToLoserLinks.find(
+        (l) => l.toRound === round && l.toIndex + 1 === match.order,
+      );
+      const fromLoser = map.loserToLoserLinks.find(
+        (l) => l.toRound === round && l.toIndex + 1 === match.order,
+      );
+
+      // --- FIXED LOSER LINKING LOGIC (correctly sets nextMatchIdLoser OR nextMatchIdWinner) --- //
+      const incomingCounts = {}; // track how many incoming links a destination loser match has
+
+      // For each loser match, gather both winner→loser and loser→loser links that target it.
+      // Assign the first incoming to slotIndexA and the second to slotIndexB.
+      // But write the correct field on the source match:
+      // - if the source is from WINNERS: write nextMatchIdLoser / nextSlotIndexLoser
+      // - if the source is from LOSERS:  write nextMatchIdWinner / nextSlotIndexWinner
+      const loserRounds = Object.keys(byBracket.LOSERS).map(Number);
+      for (const round of loserRounds) {
+        for (const match of byBracket.LOSERS[round]) {
+          // Build incoming links with their source type annotated
+          const winnerLinks = (map.winnerToLoserLinks || [])
+            .filter((l) => l.toRound === round && l.toIndex + 1 === match.order)
+            .map((l) => ({ ...l, sourceType: "WINNERS" }));
+
+          const loserLinks = (map.loserToLoserLinks || [])
+            .filter((l) => l.toRound === round && l.toIndex + 1 === match.order)
+            .map((l) => ({ ...l, sourceType: "LOSERS" }));
+
+          const linksIn = [...winnerLinks, ...loserLinks];
+
+          for (const link of linksIn) {
+            const sourceType = link.sourceType; // 'WINNERS' or 'LOSERS'
+            const sourceRound = link.fromRound;
+            const sourceOrder = link.fromIndex + 1;
+
+            const sourceMatch = getMatch(
+              byBracket,
+              sourceType,
+              sourceRound,
+              sourceOrder,
+            );
+            if (!sourceMatch) continue;
+
+            // Decide whether to use slotIndexA or slotIndexB for this destination match
+            const destKey = `${match.bracketType}-${match.round}-${match.order}`;
+            if (!incomingCounts[destKey]) incomingCounts[destKey] = 0;
+            const useSlot =
+              incomingCounts[destKey] === 0 ? "slotIndexA" : "slotIndexB";
+            incomingCounts[destKey]++;
+
+            if (sourceType === "WINNERS") {
+              // Winner match's loser should drop into this losers match
+              updates.push(
+                prisma.match.update({
+                  where: { id: sourceMatch.id },
+                  data: {
+                    nextMatchIdLoser: match.id,
+                    nextSlotIndexLoser: match[useSlot],
+                  },
+                }),
+              );
+            } else {
+              // Source is a LOSERS match; its *winner* should advance within the losers bracket
+              updates.push(
+                prisma.match.update({
+                  where: { id: sourceMatch.id },
+                  data: {
+                    nextMatchIdWinner: match.id,
+                    nextSlotIndexWinner: match[useSlot],
+                  },
+                }),
+              );
+            }
+          }
+        }
       }
     }
   }
 
-  /* ============================================================
-     🔟  FINALS
-  ============================================================ */
-  const lastWinnerRound = Math.max(...Object.keys(map.winnerPositions).map(Number));
-  const lastLoserRound = Math.max(...Object.keys(map.loserPositions).map(Number));
-  const finalWinner = getMatch(byBracket, "WINNERS", lastWinnerRound, 0);
-  const finalLoser = getMatch(byBracket, "LOSERS", lastLoserRound, 0);
-  const grandFinal = getMatch(byBracket, "GRAND_FINAL", 1, 0);
+  // Link finals
+  const lastWinner =
+    byBracket.WINNERS[
+      Math.max(...Object.keys(byBracket.WINNERS).map(Number))
+    ][0];
+  const lastLoser =
+    byBracket.LOSERS[Math.max(...Object.keys(byBracket.LOSERS).map(Number))][0];
+  const grandFinal = byBracket.GRAND_FINAL[1][0];
 
-  if (finalWinner && grandFinal) {
-    console.log(`🏁 W${lastWinnerRound}-M${finalWinner.order} → GRAND FINAL (A)`);
-    updates.push(
-      prisma.match.update({
-        where: { id: finalWinner.id },
-        data: {
-          nextMatchIdWinner: grandFinal.id,
-          nextSlotIndexWinner: grandFinal.slotIndexA,
-        },
-      })
-    );
-  }
+  updates.push(
+    prisma.match.update({
+      where: { id: lastWinner.id },
+      data: {
+        nextMatchIdWinner: grandFinal.id,
+        nextSlotIndexWinner: grandFinal.slotIndexA,
+      },
+    }),
+  );
 
-  if (finalLoser && grandFinal) {
-    console.log(`🏁 L${lastLoserRound}-M${finalLoser.order} → GRAND FINAL (B)`);
-    updates.push(
-      prisma.match.update({
-        where: { id: finalLoser.id },
-        data: {
-          nextMatchIdWinner: grandFinal.id,
-          nextSlotIndexWinner: grandFinal.slotIndexB,
-        },
-      })
-    );
-  }
+  updates.push(
+    prisma.match.update({
+      where: { id: lastLoser.id },
+      data: {
+        nextMatchIdWinner: grandFinal.id,
+        nextSlotIndexWinner: grandFinal.slotIndexB,
+      },
+    }),
+  );
 
   await prisma.$transaction(updates);
   console.log(`✅ Double-elimination bracket generated for ${size} players.\n`);
